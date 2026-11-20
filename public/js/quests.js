@@ -3,12 +3,15 @@ import { REGIONS } from '/shared/sim.js';
 
 const TYPES = ['normal', 'fire', 'water', 'electric', 'grass', 'ice', 'fighting', 'poison', 'ground', 'flying', 'psychic', 'bug', 'rock', 'ghost', 'dragon', 'dark', 'steel', 'fairy'];
 const REWARDS = { balls: '4 Poké Balls', candy: 'Rare Candy', item: 'a held item', exp: 'bonus EXP' };
-const pick = a => a[Math.random() * a.length | 0];
+const pick = a => a[(Math.random() * a.length) | 0];
 const cap = s => s[0].toUpperCase() + s.slice(1);
 
 function roll(ctx) {
-  const n = (lo, hi) => lo + (Math.random() * (hi - lo + 1) | 0), reward = pick(Object.keys(REWARDS)), r = ctx.region ?? 0;
-  const t = pick(TYPES), other = pick(REGIONS.map((_, i) => i).filter(i => i !== r));
+  const n = (lo, hi) => lo + ((Math.random() * (hi - lo + 1)) | 0),
+    reward = pick(Object.keys(REWARDS)),
+    r = ctx.region ?? 0;
+  const t = pick(TYPES),
+    other = pick(REGIONS.map((_, i) => i).filter(i => i !== r));
   const q = pick([
     () => ({ k: 'catchType', type: t, need: n(1, 3), text: `Catch ${'$N'} ${cap(t)}-type Pokémon` }),
     () => ({ k: 'catch', need: n(2, 4), text: 'Catch $N Pokémon' }),
@@ -25,15 +28,21 @@ function roll(ctx) {
 }
 
 export class Quests {
-  constructor(profile) { this.profile = profile; }
-  get list() { return (this.profile.p.quests ??= []); }
+  constructor(profile) {
+    this.profile = profile;
+  }
+  get list() {
+    return (this.profile.p.quests ??= []);
+  }
 
   fill(ctx) {
     while (this.list.length < 3) this.list.push(roll(ctx));
     this.profile.dirty = true;
   }
 
-  label(q) { return q.text.replace('$N', q.need) + ` · reward: ${REWARDS[q.reward]}`; }
+  label(q) {
+    return q.text.replace('$N', q.need) + ` · reward: ${REWARDS[q.reward]}`;
+  }
 
   // Feed game events in; returns finished quests (already removed and replaced).
   on(ev, ctx) {
@@ -46,7 +55,10 @@ export class Quests {
       else if (ev.k === 'tick') {
         if (q.k === 'level') q.have = Math.min(q.need, ctx.lvl || 0);
         if (q.k === 'visit' && ctx.region === q.region) q.have = 1;
-        if (q.k === 'towns' && ctx.town && !q.seen.includes(ctx.town)) { q.seen.push(ctx.town); q.have = q.seen.length; }
+        if (q.k === 'towns' && ctx.town && !q.seen.includes(ctx.town)) {
+          q.seen.push(ctx.town);
+          q.have = q.seen.length;
+        }
       }
       if (q.have !== before) this.profile.dirty = true;
       if (q.have >= q.need) done.push(q);

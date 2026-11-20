@@ -1,0 +1,40 @@
+PokéIO — NOTICE
+===============
+
+PokéIO is a private, non-commercial fan project. It is not affiliated with, endorsed by,
+sponsored by, or approved by Nintendo, Game Freak, Creatures Inc. or The Pokémon Company.
+
+Trademarks and characters
+-------------------------
+Pokémon and Pokémon character names, sprites, cries and related imagery are trademarks of
+Nintendo, Game Freak and The Pokémon Company. All rights in them remain with their owners.
+This repository contains none of them.
+
+No game assets are redistributed here
+-------------------------------------
+The repository holds only original source code and one small metadata fixture generated from
+PokéAPI responses (test/fixtures/game.fixture.json). Every game asset — data/game.json, the
+sprite PNGs under public/sprites and public/items, and the cries under public/cries — is
+git-ignored and is downloaded to the player's own machine by `npm run fetch`. Nothing is
+hosted, published, sold or monetised by this project.
+
+Data source
+-----------
+Data and sprite URLs come from PokéAPI:
+
+    https://pokeapi.co/api/v2/        BSD 3-Clause
+    Copyright (c) 2013–2023 Paul Hallett and PokéAPI contributors
+    https://github.com/PokeAPI/pokeapi/blob/master/LICENSE.md
+
+Cries come from the PokéAPI cries set:
+
+    https://github.com/PokeAPI/cries
+
+The exact URLs and the checksums of everything downloaded are recorded in data/MANIFEST.json
+on the player's machine after `npm run fetch` runs.
+
+Code licence
+------------
+The original code in this repository is under the MIT licence in LICENSE, which explicitly
+excludes Pokémon names, sprites, cries and data. If you redistribute this code, keep this
+NOTICE with it.

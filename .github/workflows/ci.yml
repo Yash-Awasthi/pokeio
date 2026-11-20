@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: ['20.x', '24.x']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: 'Install (no data download: the tests use the committed fixture)'
+        run: npm ci
+
+      - name: Audit for high and critical advisories
+        run: npm audit --audit-level=high
+
+      - name: Syntax check every source file
+        run: npm run lint:syntax
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Type-check the simulation (tsc --checkJs)
+        run: npm run typecheck
+
+      - name: Test (10 s message fuzz included)
+        run: npm test
+        env:
+          FUZZ_MS: '10000'

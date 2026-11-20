@@ -2,7 +2,9 @@
 
 A slither.io-style Pokémon battle game in the browser. It includes every Pokémon form (megas, Gigantamax and regional forms) and every move. Sprites use the FireRed/LeafGreen style.
 
-This is a private, non-commercial fan project. The sprites and data come from PokeAPI and belong to Nintendo, Game Freak and The Pokémon Company.
+This is a private, non-commercial fan project. It is not affiliated with Nintendo, Game Freak or The Pokémon Company. Pokémon names, sprites and cries belong to them.
+
+**No game assets are redistributed in this repository.** `data/game.json`, `public/sprites`, `public/items` and `public/cries` are git-ignored; `npm run fetch` downloads them from [PokéAPI](https://pokeapi.co) (BSD 3-Clause) to your own machine, and `data/MANIFEST.json` records the source URLs and checksums. The code is MIT-licensed (see `LICENSE`), the fan-project and trademark statement is in `NOTICE`, and nothing here is sold, hosted for profit or monetised.
 
 ---
 
@@ -13,6 +15,8 @@ This is a private, non-commercial fan project. The sprites and data come from Po
 ---
 
 ## Setup
+
+Node 20 or newer (declared in `package.json` `engines`; the server refuses to boot on anything older and CI runs the floor).
 
 ```
 npm install
@@ -26,12 +30,28 @@ Open `http://localhost:3000`.
 
 Run `npm start` on one PC. The server prints a `LAN:` address. Other players on the same Wi-Fi open that address and pick **LAN Battle**.
 
+**Watch** on the start screen joins the same room as a spectator: no Pokémon, no input, and the camera follows the current leader (highest level, then most exp) until another player takes the lead. Spectators do not use a player slot and get the same chat and snapshots; they can talk but cannot move, upgrade, learn a move or respawn anything.
+
 If Windows Firewall asks, allow Node.js on private networks.
 
 Bots fill empty slots, and the server holds up to 30 players. Environment variables:
 - `MODE=br npm start` runs Battle Royale instead of free-for-all.
+- `TEAMS=1 npm start` splits a room into two sides with friendly fire off.
 - `BOTS=0 npm start` turns bots off.
+- `DAILY=1 npm start` runs today's daily challenge: the world seed and the starter set come from the UTC date, so every server on a given day is the same world, and the room posts the live table into the game log every 30 s.
+- `QUIET=1 npm start` runs the room in explore mode: no trainer can be knocked out and wilds ignore players until they strike first (the same toggle is in **Options → Explore mode** for offline play).
 - `PORT` changes the port.
+
+Limits the server enforces on every connection:
+- A client may send at most 60 messages per second (bursts of 90 are allowed). Further messages
+  close the socket with code `1008` and reason `Rate limit: 60 messages/s`.
+- Chat lines are cut to 120 characters and throttled to one per 700 ms.
+- A malformed or out-of-range message is dropped and counted, never applied; the 31st player is
+  refused with code `1013` and reason `Server full`.
+
+## Daily challenge
+
+**Daily challenge** on the start screen plays the same world as everyone else today. The seed is an FNV-1a hash of `pokeio:YYYY-MM-DD` over the UTC date, and the starter pick is limited to the three species that seed draws from the regional starters. `DAILY=1 npm start` serves that same world to a LAN room and prints the table — `Daily 2026-11-24: 1. Red Lv12 · 2. Green Lv9` — into the game log every 30 s. Two people on two machines therefore play the same map with the same starters and can compare level and exp directly.
 
 ## Controls
 
@@ -40,7 +60,8 @@ Bots fill empty slots, and the server holds up to 30 players. Environment variab
 | Move | Your Pokémon steers toward the mouse in any direction. WASD/arrows override. `F` toggles mouse steering. |
 | Aim | Mouse. The foe nearest your cursor is soft-locked (red ring) and gets every attack. |
 | Moves | `1`-`4`, left click (move 1), right click (move 2), Space (move 3), `E` (move 4) |
-| Gamepad | Left stick moves, right stick aims, A/B/X/Y fire moves 1-4 |
+| Gamepad | Left stick moves (analog, 0.2 dead zone), right stick aims, A/B/X/Y fire moves 1-4, RT/LT fire moves 1-2, RB dodges, LB throws. Release the right stick and the aim falls back to the nearest foe. |
+| Touch | Drag anywhere to steer (a stick ring appears under your thumb). A quick tap picks the target nearest the tapped spot and locks the attacks on it; tap again to change targets. The four move buttons, DODGE and THROW work as buttons. Laid out for a 360×640 phone. |
 | Dodge roll | `Q` (gamepad RB, or the DODGE button). Brief invulnerability. |
 | Stat upgrades | `5`-`0` = HP/Atk/Def/SpA/SpD/Spe, or click the panel |
 | Throw Poké Ball | `C` (gamepad LB) |
@@ -103,6 +124,7 @@ On phones, drag anywhere to move and tap the move buttons. Aiming is automatic.
 - **Modes:**
   - Free-for-all.
   - Battle Royale: a shrinking zone, no respawns, spectate after death, and automatic new rounds.
+  - Team battle: two sides, RED and BLUE. You join the side with fewer members (ties to RED), friendly fire is off for every source of damage, and the side score is the sum of its members — level, knockouts and players still standing — shown under your ability line. `TEAMS=1 npm start` puts a LAN room in the same mode; the rules live in `shared/rules.js`.
 - **Combat extras:**
   - Combos: wet + Electric, wet + Ice freezes, exploiting a disabled target, and chain hits.
   - Kill streaks give an EXP bonus and put a bounty on you.
@@ -131,3 +153,50 @@ On phones, drag anywhere to move and tap the move buttons. Aiming is automatic.
 ```
 npm test
 ```
+
+The suite is deterministic: the simulation draws every random choice from a seed (`shared/rng.js`), so a replay is just `{seed, players, input log, tick length}` and `test/determinism.test.mjs` proves that a JSON round trip replays to the same snapshot hash.
+
+Alongside it: `npm run typecheck` (`tsc` with `checkJs` over `shared/`), `npm run lint:syntax`, `npm run format:check`, and a longer message fuzz with `FUZZ_MS=10000 npm test`.
+
+## Code layout
+
+- `shared/sim.js` — the `World` class (state, tick loop) plus the module boundaries.
+- `shared/world/` — `util.js` (constants and helpers), then `core`, `movement`, `combat`, `ai`, `progression`, `snapshot`. Each exports a mixin class (`WorldCore`, `WorldMovement`, …) and `sim.js` extends one chain of them, so a method can be read on its own without hunting a 2,000-line file and `tsc` sees every method.
+- `shared/rng.js` — the seeded PRNG; `shared/replay.js` — the replay format.
+- `server.mjs` — wiring only: data load, sprites check, the room, the tick interval, graceful stop.
+- `server/static.mjs` — the file handler (serves `public/`, `shared/`, `data/`; refuses anything else).
+- `server/room.mjs` — one room: sockets, the message gate, snapshots. No http and no timers, so a test drives it with fake sockets.
+- `public/index.html` — the shell: markup and a script tag, no style and no script body. `public/css/app.css` holds the styles, `public/js/` the client modules.
+- `public/js/canvas.js` — the one place a canvas is sized for the device and given a context; the game view and the world map both go through it.
+- `tools/bench-tick.mjs` — CPU and bytes for one room tick. `tools/load-report.mjs` — what the first screen costs to download.
+
+## Limits
+
+The server is meant to run on a volunteer LAN machine, so every budget below is enforced in code and covered by a test.
+
+| Limit | Value | Where |
+| --- | --- | --- |
+| Players per room | 30, then close code 1013 `Server full` | `server.mjs` (`MAX`) |
+| Messages per client | 60/s, burst 90, then close code 1008 | `server.mjs` (token bucket) |
+| Chat line | 120 characters, 700 ms between lines | `server.mjs` |
+| Projectiles | 1200 per tick (further shots are dropped) | `shared/sim.js` (`BUDGET.proj`) |
+| Strikes / zones | 200 / 120 | `shared/sim.js` (`BUDGET.strike`, `BUDGET.zone`) |
+| Effects per snapshot | 600 (oldest dropped) | `shared/sim.js` (`BUDGET.fx`) |
+
+Entity budget: `BUDGET` in `shared/sim.js` is the per-tick ceiling for projectiles, strikes, zones and snapshot effects. A burst of inputs cannot exceed it, and `test/limits.test.mjs` fires 5000 shots and 30 players' worth of volleys to prove the caps hold.
+
+## Performance
+
+`node tools/bench-tick.mjs [clients] [ticks]` measures one full room tick (30 fake clients, real world, real encoding) and prints CPU per tick and bytes on the wire. Measured on this repo's machine with 30 clients, 279 players and ~6,000 orbs:
+
+| | CPU per tick | Wire per tick |
+| --- | --- | --- |
+| one snapshot, `JSON.stringify` per client | 1.25 ms | 304 KiB |
+| one snapshot, entities serialised once (current) | 0.50 ms | 304 KiB |
+| …plus `perMessageDeflate` level 1 (shipped) | 5.1 ms | 48 KiB |
+
+Ticks are every 33.3 ms, so a full room spends about a third of its budget on CPU and about 1.4 MiB/s on the wire. Serialisation is 0.5 ms of that; compression trades ~4.6 ms of CPU for a 5.6× smaller wire because Wi-Fi, not the CPU, is what chokes first in a room.
+
+`node tools/load-report.mjs` follows the shell's stylesheet and module graph and prints the first screen: **26 requests, 274 KiB raw, 89 KiB gzipped**. Nothing else is on that path — no sprite, cry or data file is fetched until a player joins, and sprites are requested one at a time as Pokémon are drawn. Text files are gzipped by `server/static.mjs` (cached per file version), so those 89 KiB are what actually crosses the wire.
+
+Time to playable is measured in the browser: the client marks `performance.measure('pokeio:playable')` when the first frame with a live player is drawn and logs `[pokeio] playable in N ms with M sprites loaded`; the same numbers are on `window.__pokeio` (`playableMs`, `frames`, `sprites`).

@@ -5,9 +5,21 @@
   "scripts": {
     "fetch": "node tools/fetch-data.mjs && node tools/fetch-cries.mjs",
     "start": "node server.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint:syntax": "node tools/check.mjs",
+    "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "ws": "^8.18.0"
+    "ws": "8.22.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "prettier": "^3.10.1",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

@@ -1,0 +1,10 @@
+# Working documents and generated data are not formatted.
+plan.md
+README.md
+CHANGELOG.md
+package-lock.json
+data/
+.cache/
+public/sprites/
+public/items/
+public/cries/
