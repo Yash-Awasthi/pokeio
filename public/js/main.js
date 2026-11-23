@@ -1,4 +1,4 @@
-import { starterList, REGIONS, BIOMES } from '/shared/sim.js';
+import { starterList, REGIONS, BIOMES, FLY_COST } from '/shared/sim.js';
 import { TYPE_COLORS, cooldown, prep, KIND, NATURES, natureMul, UPGRADE_MAX } from '/shared/rules.js';
 import { ABIL, pickAbility } from '/shared/abilities.js';
 import { HELD } from '/shared/items.js';
@@ -13,6 +13,9 @@ import { setupCanvas, canvasScale } from './canvas.js';
 import { leader } from './spectate.js';
 import { newRun, step, metres, rank, label, parseRuns } from './runs.js';
 import { dailySeed, dailyStarters, dayKey } from '/shared/daily.js';
+import { moveRows } from './movelist.js';
+import { regionRows } from './worldmap.js';
+import { stampRows, composeShot } from './share.js';
 
 const $ = s => document.querySelector(s);
 const el = (tag, cls, text) => {
@@ -153,6 +156,33 @@ function card(form, live) {
     .sort((a, b) => data.moves[b[0]].p - data.moves[a[0]].p)
     .slice(0, 4);
   if (best.length) box.append(el('div', 'dim', `Signature moves: ${best.map(([mv, l]) => `${data.moves[mv].n} (Lv${l})`).join(', ')}`));
+  box.append(moveList(form, live));
+  return box;
+}
+
+// The whole learnset, not just the four in hand: level, type, kind, power and the cooldown the sim will apply.
+function moveList(form, live) {
+  const rows = moveRows(data, form);
+  const box = el('div', 'movelist');
+  if (!rows.length) return box;
+  const now = new Set(live?.moves || []);
+  box.append(el('div', 'mvHead', `Moves (${rows.length}) — level · type · kind · power · cooldown`));
+  const table = el('div', 'mvRows');
+  for (const r of rows) {
+    const row = el('div', 'mvRow' + (now.has(r.name) ? ' known' : ''));
+    const badge = el('span', 'badge', r.type.toUpperCase());
+    badge.style.background = TYPE_COLORS[r.type] || '#888';
+    row.append(
+      el('span', 'mvLvl', `Lv${r.lvl}`),
+      badge,
+      el('span', 'mvName', r.title),
+      el('span', 'mvKind', r.kind),
+      el('span', 'mvPow', r.power ? String(r.power) : '—'),
+      el('span', 'mvCd', `${r.cd}s`),
+    );
+    table.append(row);
+  }
+  box.append(table);
   return box;
 }
 
@@ -303,6 +333,7 @@ async function start(mode, extra = {}) {
   quests.fill({ lvl: 5 });
   renderQuests();
   newLife();
+  runMode = mode;
   if (dailySet) say(`Daily ${dayKey()} · ${dailySet.map(x => data.species[x].n).join(', ')} — same world, same starters, for everyone today.`);
   setTimeout(() => audio.cry(dex(sp)), 400);
   $('#menu').hidden = true;
@@ -380,6 +411,7 @@ function loop(now) {
 
 let life = {},
   lastPos = null,
+  runMode = 'ffa',
   best = parseRuns(store.get('runs'));
 function newLife() {
   life = { ...newRun(performance.now()), peak: 5 };
@@ -831,6 +863,7 @@ function toggleInfo() {
   if (!box.hidden && p) showInfo(box, p.f, me);
 }
 let visited = new Set();
+const flyCost = `Fly costs ${FLY_COST} upgrade point${FLY_COST === 1 ? '' : 's'}`;
 // Click a town you've visited this game to Fly there.
 $('#worldCanvas').onclick = e => {
   e.stopPropagation();
@@ -843,9 +876,34 @@ $('#worldCanvas').onclick = e => {
   const t = renderer.towns.reduce((a, t) => (Math.hypot(t.x * s - mx, t.y * s - my) < Math.hypot(a.x * s - mx, a.y * s - my) ? t : a));
   if (Math.hypot(t.x * s - mx, t.y * s - my) > 14) return;
   if (!visited.has(t.id)) return toast(`Visit ${t.n} first to unlock Fly there`);
+  if ((me?.pts ?? 0) < FLY_COST) return toast(flyCost);
   src.fly(t.id);
   toggleMap();
 };
+
+// One row per region: badges, towns seen and the natives that spawn there.
+function renderMapPanel() {
+  const panel = $('#mapPanel');
+  panel.textContent = '';
+  panel.append(el('div', 'mapHead', `${flyCost} · click a visited town`));
+  const rows = regionRows(data, {
+    towns: renderer.towns,
+    visited,
+    badges: i => profile.badges(i),
+    champs: i => profile.champs(i),
+    here: me ? me.region : -1,
+  });
+  for (const r of rows) {
+    const row = el('div', `mapRow${r.here ? ' here' : ''}`);
+    row.append(
+      el('b', '', r.name),
+      el('div', 'mapStat', `${r.seen}/${r.towns} towns · ${r.badges}/${r.badgeTotal} badges${r.champs ? ` · ${r.champs}★` : ''} · ${r.natives.count} natives`),
+      el('div', 'mapList', r.natives.names.join(', ') + (r.natives.more ? ` +${r.natives.more}` : '')),
+    );
+    row.title = r.arc;
+    panel.append(row);
+  }
+}
 
 function toggleMap() {
   const m = $('#worldMap');
@@ -853,6 +911,7 @@ function toggleMap() {
   if (!m.hidden) {
     const s = (Math.min(innerWidth, innerHeight) * 0.86) | 0;
     setupCanvas($('#worldCanvas'), { width: s, height: s });
+    renderMapPanel();
   }
 }
 
@@ -898,6 +957,7 @@ function openDex(region = 0) {
 $('#infoBtn').onclick = toggleInfo;
 $('#mapBtn').onclick = toggleMap;
 $('#worldMap').onclick = toggleMap;
+$('#mapPanel').onclick = e => e.stopPropagation();
 $('#dexBtn').onclick = () => openDex();
 $('#journeyBtn').onclick = openJourney;
 $('#journeyBtn2').onclick = openJourney;
@@ -917,6 +977,26 @@ $('#respawnBtn').onclick = () => {
 $('#muteBtn').onclick = () => {
   $('#muteBtn').textContent = audio.toggle() ? 'SOUND ON' : 'SOUND OFF';
 };
+// PHOTO (P): the live frame with a band under it naming the seed, the run and the moment, saved as a PNG.
+function saveShot() {
+  if (!src) return;
+  const rows = stampRows({
+    seed: src.w?.seed ?? src.map?.seed ?? 0,
+    mode: runMode,
+    name: $('#name').value.trim(),
+    run: { peak: life.peak || 5, kos: life.kos || 0, cats: life.cats || 0, dist: life.dist || 0 },
+    secs: life.secsLive || 0,
+  });
+  const shot = composeShot(renderer.c, { width: renderer.W, height: renderer.H, rows, dpr: renderer.dpr });
+  const url = shot.toDataURL('image/png');
+  stats.shot = { url, w: shot.width, h: shot.height, rows };
+  const a = el('a');
+  a.href = url;
+  a.download = `pokeio-${rows[0].replace(/[^a-z0-9]+/gi, '-')}.png`;
+  a.click();
+  toast('Photo saved: seed and score in the stamp');
+}
+$('#shotBtn').onclick = saveShot;
 
 let toastT = 0;
 function toast(s) {
@@ -1020,6 +1100,7 @@ addEventListener('keydown', e => {
     e.preventDefault();
     toggleInfo();
   } else if (e.code === 'KeyO') toggleMap();
+  else if (e.code === 'KeyP') saveShot();
   else if (e.code === 'KeyJ') {
     if ($('#journey').hidden) openJourney();
     else $('#journey').hidden = true;

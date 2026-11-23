@@ -1,5 +1,5 @@
 // WorldMovement: movement methods, mixed into World by sim.js.
-import { DAY, DOT, T, TILE, TREES, WORLD, clamp, natureMul, stageMul } from './util.js';
+import { DAY, DOT, FLY_COST, T, TILE, TREES, WORLD, clamp, natureMul, stageMul } from './util.js';
 
 /** @param {new (...args: any[]) => any} Base */
 export function WorldMovement(Base) {
@@ -55,6 +55,8 @@ export function WorldMovement(Base) {
     fly(p, townId) {
       const t = this.towns[townId];
       if (!t || p.dead || p.wild || this.zone || p.calm < 4 || (p.flyCd ?? 0) > this.time) return this.fx.push({ k: 'txt', id: p.id, s: p.calm < 4 ? "Can't fly mid-battle!" : 'Fly is recharging' });
+      if (!((p.pts ?? 0) >= FLY_COST)) return this.fx.push({ k: 'txt', id: p.id, s: `Fly costs ${FLY_COST} upgrade point${FLY_COST === 1 ? '' : 's'}` });
+      p.pts -= FLY_COST;
       p.x = t.x;
       p.y = t.y + TILE * 6;
       p.vx = p.vy = p.kx = p.ky = 0;

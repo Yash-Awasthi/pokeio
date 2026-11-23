@@ -18,7 +18,9 @@ export const ORBS = 6000,
   BOSS_EVERY = 150,
   SPAWN_PROT = 3,
   PARTY_MAX = 2,
-  BALLS_MAX = 10;
+  BALLS_MAX = 10,
+  // Fast travel is paid in upgrade points, so reach always trades against power.
+  FLY_COST = 1;
 // Per-tick entity budget. A LAN server must not be drownable by one client bursting inputs.
 export const BUDGET = { proj: 1200, strike: 200, zone: 120, fx: 600 };
 export const STONES = ['fire-stone', 'water-stone', 'thunder-stone', 'leaf-stone', 'moon-stone', 'sun-stone', 'shiny-stone', 'dusk-stone', 'dawn-stone', 'ice-stone'];
