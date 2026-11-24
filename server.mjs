@@ -1,108 +1,118 @@
-// Static file server plus the authoritative LAN game loop.
+// Wiring: data load, static files, one room, the tick interval and a graceful stop. The game rules live in
+// shared/world/*, the socket contract in server/room.mjs and the file handler in server/static.mjs.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { World } from './shared/sim.js';
+import { World, starterList } from './shared/sim.js';
+import { dailySeed, dailyStarters, dayKey } from './shared/daily.js';
+import { makeStaticHandler } from './server/static.mjs';
+import { createRoom } from './server/room.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const MODE = process.env.MODE === 'br' ? 'br' : 'ffa', PORT = +process.env.PORT || 3000, MAX = 30, BOTS = +(process.env.BOTS ?? 20), TICK = 50, VIEW = 1800;
-const DIRS = ['public', 'shared', 'data'].map(d => path.join(ROOT, d));
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.css': 'text/css', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg' };
+// The floor is declared in package.json engines; say it plainly instead of failing with a cryptic error.
+const NODE_MAJOR = +process.versions.node.split('.')[0];
+if (NODE_MAJOR < 20) {
+  console.error(`PokeIO needs Node 20 or newer (this is ${process.versions.node}).`);
+  process.exit(1);
+}
+const MODE = process.env.MODE === 'br' ? 'br' : 'ffa',
+  PORT = process.env.PORT === undefined ? 3000 : +process.env.PORT,
+  MAX = 30,
+  BOTS = +(process.env.BOTS ?? 20),
+  TICK = 50;
+// DATA lets tests boot against a fixture instead of the fetched data set. PORT=0 asks the OS for a free port.
+const DATA = process.env.DATA ? path.resolve(process.env.DATA) : path.join(ROOT, 'data/game.json');
+// SPRITES lets a test point the completeness check at a temporary directory.
+const SPRITES = process.env.SPRITES ? path.resolve(process.env.SPRITES) : path.join(ROOT, 'public/sprites');
 
-const data = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/game.json')));
-const world = new World(data, { mode: MODE });
-const cleanOpts = o => ({ mastery: Math.max(0, Math.min(5, o?.mastery | 0)), shiny: !!o?.shiny });
-
-const server = http.createServer((req, res) => {
-  let url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-  if (url === '/') url = '/index.html';
-  const top = /^\/(shared|data)\//.test(url) ? ROOT : DIRS[0];
-  const file = path.join(top, path.normalize(url));
-  if (!DIRS.some(d => file.startsWith(d + path.sep))) { res.writeHead(403); return res.end(); }
-  fs.readFile(file, (err, buf) => {
-    if (err) { res.writeHead(404); return res.end('not found'); }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
-    res.end(buf);
-  });
-});
-
-const clients = new Map();
-const wss = new WebSocketServer({ server, maxPayload: 4096 });
-const broadcast = msg => { const s = JSON.stringify(msg); for (const ws of clients.keys()) if (ws.readyState === 1) ws.send(s); };
-
-function fillBots() {
-  const bots = [...world.players.values()].filter(p => p.bot && !p.wild && !p.npc);
-  const want = Math.max(0, Math.min(BOTS, MAX - clients.size));
-  if (bots.length < want) world.addBots(want - bots.length);
-  for (const b of bots.slice(want)) world.removePlayer(b.id);
+// A missing or corrupt data set is an instruction, not a stack trace: say what to run and stop before the port opens.
+function loadData() {
+  try {
+    return JSON.parse(fs.readFileSync(DATA, 'utf8'));
+  } catch (e) {
+    const why = e.code === 'ENOENT' ? `${DATA} is missing` : e instanceof SyntaxError ? `${DATA} is not valid JSON (${e.message})` : `${DATA} cannot be read (${e.message})`;
+    console.error(`PokeIO cannot start: ${why}.`);
+    console.error('Run `npm run fetch` to download the game data from PokeAPI (one time, a few minutes), then start again.');
+    process.exit(1);
+  }
 }
 
-wss.on('connection', ws => {
-  if (clients.size >= MAX) return ws.close(1013, 'Server full');
-  ws.on('message', raw => {
-    let m;
-    try { m = JSON.parse(raw); } catch { return; }
-    const p = clients.get(ws);
-    if (m.t === 'join' && !p) {
-      const name = String(m.name || '').replace(/[^\p{L}\p{N} _.'-]/gu, '').trim().slice(0, 16) || 'Trainer';
-      const pl = world.addPlayer(name, String(m.sp), { opts: cleanOpts(m.opts) });
-      clients.set(ws, pl);
-      ws.send(JSON.stringify({ t: 'init', id: pl.id, seed: world.seed, mode: MODE, orbs: [...world.orbs.values()] }));
-      broadcast({ t: 'chat', s: `${name} joined the battle!` });
-      fillBots();
-    } else if (!p) {
-      return;
-    } else if (m.t === 'in') {
-      world.setInput(p, m);
-    } else if (m.t === 'learn') {
-      world.learnMove(p, m.slot);
-    } else if (m.t === 'up') {
-      world.upgrade(p, m.i);
-    } else if (m.t === 'respawn') {
-      world.respawn(p, String(m.sp), cleanOpts(m.opts));
-    } else if (m.t === 'fly') {
-      world.fly(p, m.town | 0);
-    } else if (m.t === 'reward') {
-      world.reward(p, String(m.kind));
-    } else if (m.t === 'challenge') {
-      world.challenge(p, m.id | 0, m.badges | 0);
-    } else if (m.t === 'swap') {
-      world.swapTo(p, m.i | 0);
-    } else if (m.t === 'chat') {
-      const s = String(m.s || '').trim().slice(0, 120), now = Date.now();
-      if (s && now - (p.chatAt || 0) > 700) { p.chatAt = now; broadcast({ t: 'chat', n: p.name, s }); }
-    }
-  });
-  ws.on('close', () => {
-    const p = clients.get(ws);
-    if (!p) return;
-    clients.delete(ws);
-    world.removePlayer(p.id);
-    broadcast({ t: 'chat', s: `${p.name} left.` });
-    fillBots();
-  });
-});
+const data = loadData();
 
-fillBots();
-setInterval(() => {
-  world.tick(TICK / 1000);
-  const snap = world.snapshot(), orbs = `"oa":${JSON.stringify(world.added)},"or":${JSON.stringify(world.removed)}`;
-  for (const [ws, me] of clients) {
-    if (ws.readyState !== 1) continue;
-    const near = o => o.x === undefined || (Math.abs(o.x - me.x) < VIEW && Math.abs(o.y - me.y) < VIEW);
-    // ponytail: JSON snapshots ~5KB/client/tick; switch to binary deltas if Wi-Fi chokes past ~30 players
-    const c = { t: snap.t, br: snap.br, day: snap.day, sky: snap.sky, p: snap.p.filter(q => (!q.w && !q.np) || q.b || near(q)), pr: snap.pr.filter(near), z: snap.z.filter(near), fx: snap.fx.filter(f => f.k === 'feed' || near(f)) };
-    ws.send(`{"t":"s","c":${JSON.stringify(c)},${orbs},"me":${JSON.stringify(world.mine(me))}}`);
+// A partial sprite set is a warning, never a failure: the game runs with placeholders.
+function checkSprites() {
+  const want = new Set(Object.values(data.pokemon).map(p => p.id)).size;
+  let have = 0;
+  try {
+    have = fs.readdirSync(SPRITES).filter(f => f.endsWith('.png')).length;
+  } catch {
+    /* directory absent counts as zero */
   }
-  world.flush();
-}, TICK);
+  if (have < want) console.warn(`PokeIO: ${have}/${want} sprites in ${SPRITES} — run \`npm run fetch\` to complete the set (the game still runs, with placeholders).`);
+  return { have, want };
+}
+checkSprites();
+
+const QUIET = process.env.QUIET === '1';
+const TEAMS = process.env.TEAMS === '1';
+// A daily server runs the same seed and starter set for everyone who connects today (UTC).
+const DAILY = process.env.DAILY === '1';
+const world = new World(data, { mode: MODE, quiet: QUIET, teams: TEAMS, seed: DAILY ? dailySeed() : undefined });
+const room = createRoom({ world, mode: MODE, max: MAX, bots: BOTS, daily: DAILY });
+if (DAILY)
+  console.log(
+    `Daily challenge ${dayKey()} · starters ${dailyStarters(starterList(data))
+      .map(sp => data.species[sp].n)
+      .join(', ')}`,
+  );
+room.fillBots();
+
+const server = http.createServer(makeStaticHandler({ root: ROOT }));
+// Snapshots are JSON and compress ~4x: level 1 keeps the CPU cost near zero and the wire small on Wi-Fi.
+const wss = new WebSocketServer({
+  server,
+  maxPayload: 4096,
+  perMessageDeflate: { threshold: 0, zlibDeflateOptions: { level: 1, memLevel: 5, chunkSize: 8192 } },
+});
+wss.on('connection', ws => room.attach(ws));
+
+const loop = setInterval(() => room.tick(TICK / 1000), TICK);
 
 server.listen(PORT, () => {
-  console.log(`PokeIO running (${MODE === 'br' ? 'Battle Royale' : 'Free-for-all'}):\n  this PC:  http://localhost:${PORT}`);
+  const port = server.address().port;
+  console.log(`PokeIO running (${MODE === 'br' ? 'Battle Royale' : 'Free-for-all'}):\n  this PC:  http://localhost:${port}`);
   for (const nets of Object.values(os.networkInterfaces())) {
-    for (const n of nets) if (n.family === 'IPv4' && !n.internal) console.log(`  LAN:      http://${n.address}:${PORT}`);
+    for (const n of nets) if (n.family === 'IPv4' && !n.internal) console.log(`  LAN:      http://${n.address}:${port}`);
   }
+  // Machine-readable line so a test can learn the port when PORT=0 (ephemeral).
+  console.log(`READY ${port}`);
 });
+
+// Graceful stop: sockets get 1001, the tick interval ends, then the process exits 0.
+// SIGINT/SIGTERM arrive from a shell; the `quit` line on stdin is the portable path (Windows has no signals).
+let stopping = false;
+function shutdown(how) {
+  if (stopping) return;
+  stopping = true;
+  clearInterval(loop);
+  for (const ws of wss.clients) ws.close(1001, 'Server shutting down');
+  console.log(`PokeIO stopping (${how}).`);
+  const done = () => {
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 1000).unref();
+  };
+  wss.close(done);
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+if (!process.stdin.isTTY || process.env.SHUTDOWN_ON_STDIN) {
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', d => {
+    if (/^\s*(q|quit|exit)\s*$/i.test(d)) shutdown('stdin');
+  });
+  process.stdin.resume();
+}
