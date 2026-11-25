@@ -740,6 +740,41 @@ label {
   border-radius: 8px;
   image-rendering: pixelated;
 }
+#mapPanel {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: min(300px, 52vmin);
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
+  background: rgba(248, 248, 248, 0.94);
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 7px;
+  line-height: 1.5;
+}
+.mapHead {
+  font-size: 8px;
+  margin-bottom: 4px;
+}
+.mapRow {
+  border-top: 1px solid #d8d8d8;
+  padding: 4px 0;
+}
+.mapRow b {
+  font-size: 8px;
+}
+.mapRow.here b {
+  color: var(--red);
+}
+.mapStat {
+  color: #505050;
+}
+.mapList {
+  color: #304860;
+}
 #dex {
   position: fixed;
   inset: 0;
@@ -1081,4 +1116,52 @@ label {
 }
 #bestRuns li.mine {
   color: #c02020;
+}
+
+/* The learnset table in the dex card: one row per move, read left to right. */
+.card .movelist {
+  display: grid;
+  gap: 3px;
+  border-top: 1px solid #ffffff22;
+  padding-top: 6px;
+}
+.card .mvHead {
+  opacity: 0.7;
+}
+.card .mvRows {
+  display: grid;
+  gap: 2px;
+  max-height: 168px;
+  overflow-y: auto;
+}
+.card .mvRow {
+  display: grid;
+  grid-template-columns: 30px 58px 1fr 52px 30px 34px;
+  gap: 4px;
+  align-items: center;
+  padding: 1px 2px;
+  border-radius: 3px;
+  background: #ffffff08;
+}
+.card .mvRow.known {
+  background: #ffffff1c;
+}
+.card .mvRow .badge {
+  font-size: 7px;
+  padding: 1px 0;
+  text-align: center;
+}
+.card .mvName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card .mvKind,
+.card .mvCd {
+  opacity: 0.75;
+  text-align: right;
+}
+.card .mvPow {
+  text-align: right;
+  font-weight: bold;
 }
