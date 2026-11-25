@@ -70,7 +70,20 @@ if (DAILY)
   );
 room.fillBots();
 
-const server = http.createServer(makeStaticHandler({ root: ROOT }));
+// The IPv4 addresses another device on the same Wi-Fi can open; the start screen turns one into a join link.
+const lanUrls = port =>
+  Object.values(os.networkInterfaces())
+    .flat()
+    .filter(n => n && n.family === 'IPv4' && !n.internal)
+    .map(n => `http://${n.address}:${port}`);
+const serveStatic = makeStaticHandler({ root: ROOT });
+const server = http.createServer((req, res) => {
+  if (req.url.split('?')[0] === '/join') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ urls: lanUrls(server.address().port) }));
+  }
+  serveStatic(req, res);
+});
 // Snapshots are JSON and compress ~4x: level 1 keeps the CPU cost near zero and the wire small on Wi-Fi.
 const wss = new WebSocketServer({
   server,
@@ -84,9 +97,7 @@ const loop = setInterval(() => room.tick(TICK / 1000), TICK);
 server.listen(PORT, () => {
   const port = server.address().port;
   console.log(`PokeIO running (${MODE === 'br' ? 'Battle Royale' : 'Free-for-all'}):\n  this PC:  http://localhost:${port}`);
-  for (const nets of Object.values(os.networkInterfaces())) {
-    for (const n of nets) if (n.family === 'IPv4' && !n.internal) console.log(`  LAN:      http://${n.address}:${port}`);
-  }
+  for (const url of lanUrls(port)) console.log(`  LAN:      ${url}`);
   // Machine-readable line so a test can learn the port when PORT=0 (ephemeral).
   console.log(`READY ${port}`);
 });

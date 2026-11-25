@@ -27,7 +27,7 @@ import {
   rng,
   starterList,
 } from './util.js';
-import { pickTeam } from '../rules.js';
+import { BOT_TIERS, pickTeam } from '../rules.js';
 
 /**
  * The base layer of the World chain: state, ticking and lookups. `Base` is left loose on purpose, so
@@ -38,9 +38,9 @@ export function WorldCore(Base = class {}) {
   return class extends Base {
     /**
      * @param {any} data the fetched game data (`data/game.json` or a fixture)
-     * @param {{seed?: number, wilds?: number, mode?: string, quiet?: boolean, teams?: boolean}} [opts]
+     * @param {{seed?: number, wilds?: number, mode?: string, quiet?: boolean, teams?: boolean, tier?: string}} [opts]
      */
-    constructor(data, { seed = randomSeed(), wilds = WILDS, mode = 'ffa', quiet = false, teams = false } = {}) {
+    constructor(data, { seed = randomSeed(), wilds = WILDS, mode = 'ffa', quiet = false, teams = false, tier = 'normal' } = {}) {
       super();
       this.d = prep(data);
       this.seed = seed;
@@ -51,6 +51,8 @@ export function WorldCore(Base = class {}) {
       this.quiet = !!quiet;
       // Team mode: trainers are split into two sides with friendly fire off. The rules live in shared/rules.js.
       this.teamsOn = !!teams;
+      // Bot difficulty for every bot this world adds; per-player opts.tier still wins. See BOT_TIERS.
+      this.botTier = BOT_TIERS[tier] ? tier : 'normal';
       // Lazily generated chunk world; everything that lives in it spawns around players.
       this.world = genMap(seed);
       this.map = this.world;
@@ -230,6 +232,7 @@ export function WorldCore(Base = class {}) {
     addPlayer(name, sp, o = {}) {
       const p = { id: this.nid++, name, bot: !!(o.bot || o.wild || o.npc), wild: !!o.wild, boss: !!o.boss, kills: 0, pref: sp, opts: o.opts || {}, npc: o.npc || null };
       if (this.teamsOn && !o.wild && !o.npc) p.team = o.team || pickTeam(this.players.values());
+      p.tier = p.bot && !p.wild && !p.npc ? (BOT_TIERS[o.tier] ? o.tier : this.botTier) : null;
       this.players.set(p.id, p);
       this.reset(p, sp, o.lvl || 5, o.at || (p.bot ? [0, 0] : null));
       return p;

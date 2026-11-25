@@ -26,7 +26,9 @@ export const BUDGET = { proj: 1200, strike: 200, zone: 120, fx: 600 };
 export const STONES = ['fire-stone', 'water-stone', 'thunder-stone', 'leaf-stone', 'moon-stone', 'sun-stone', 'shiny-stone', 'dusk-stone', 'dawn-stone', 'ice-stone'];
 export const STAT_KEY = { attack: 0, defense: 1, 'special-attack': 2, 'special-defense': 3, speed: 4 };
 export const ABSORB_STAT = { atk: [0, 1], def: [1, 2], spa: [2, 1], spe: [4, 1] };
-export const AILMENT_TIME = { burn: 6, poison: 6, paralysis: 5, sleep: 2.5, freeze: 2, confusion: 3, trap: 3, 'leech-seed': 6 };
+// Sleep is a full disable and every status move lands (the sim has no accuracy roll), so 2.5 s outlasted most
+// fights; 1.2 s keeps the control archetype without letting one hit decide the match.
+export const AILMENT_TIME = { burn: 6, poison: 6, paralysis: 5, sleep: 1.2, freeze: 2, confusion: 3, trap: 3, 'leech-seed': 6 };
 export const DOT = { burn: 1 / 16, poison: 1 / 10, 'leech-seed': 1 / 16 };
 export const MON_KEYS = ['rf', 'sp', 'form', 'lvl', 'exp', 'hp', 'mh', 'moves', 'cd', 'iv', 'nat', 'up', 'pts', 'status', 'statusT', 'st', 'shiny', 'item', 'pending'];
 export const DAY = 360;

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -433,6 +434,35 @@ test('a complete sprite set produces no warning', async t => {
   const { warn } = await boot(t);
   await new Promise(r => setTimeout(r, 100));
   assert.doesNotMatch(warn(), /run `npm run fetch` to complete the set/);
+});
+
+// GET helper for the plain-http routes; the body is parsed as JSON by the caller when it asks for it.
+const get = (port, p) =>
+  new Promise((res, rej) => {
+    const req = http.get({ host: '127.0.0.1', port, path: p }, r => {
+      let body = '';
+      r.setEncoding('utf8');
+      r.on('data', d => (body += d));
+      r.on('end', () => res({ status: r.statusCode, type: r.headers['content-type'], body }));
+    });
+    req.on('error', rej);
+  });
+
+test('/join lists exactly the LAN addresses the boot lines print, and static files still load', async t => {
+  const { port, log } = await boot(t);
+  const r = await get(port, '/join');
+  assert.equal(r.status, 200);
+  assert.match(r.type, /application\/json/);
+  const { urls } = JSON.parse(r.body);
+  assert.ok(Array.isArray(urls), 'urls is an array');
+  const printed = [...log().matchAll(/^ {2}LAN: {6}(http:\/\/\S+)$/gm)].map(m => m[1]);
+  assert.deepEqual(urls, printed, 'the JSON and the printed LAN lines come from the same interface list');
+  for (const u of urls) {
+    assert.match(u, new RegExp(`^http:\\/\\/[\\d.]+:${port}$`), `${u} is a LAN URL on this server's port`);
+  }
+
+  const css = await get(port, '/css/app.css');
+  assert.equal(css.status, 200, 'the static handler still serves the page after the /join branch');
 });
 
 test('shutdown closes clients with 1001, stops the loop and exits 0', async t => {

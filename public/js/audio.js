@@ -45,9 +45,29 @@ const TYPE_PITCH = {
   normal: 440,
 };
 
+// Mute and the master level survive a reload; browsers key both per origin.
+const MUTE_KEY = 'pokeio-mute';
+const VOL_KEY = 'pokeio-volume';
+const read = (k, d) => {
+  try {
+    const v = localStorage.getItem(k);
+    return v === null ? d : v;
+  } catch {
+    return d;
+  }
+};
+const write = (k, v) => {
+  try {
+    localStorage.setItem(k, v);
+  } catch {}
+};
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
 export class Audio {
   constructor() {
-    this.on = true;
+    this.on = read(MUTE_KEY, '0') !== '1';
+    const v = clamp(Number(read(VOL_KEY, '0.5')), 0, 1);
+    this.volume = Number.isFinite(v) ? v : 0.5;
     this.song = buildSong();
   }
 
@@ -55,7 +75,7 @@ export class Audio {
     if (this.ctx) return;
     const C = (this.ctx = new AudioContext());
     this.master = C.createGain();
-    this.master.gain.value = 0.5;
+    this.master.gain.value = this.on ? this.volume : 0;
     this.master.connect(C.destination);
     this.music = C.createGain();
     this.music.gain.value = 0.22 * (this.vol?.music ?? 1);
@@ -85,17 +105,28 @@ export class Audio {
     }
   }
 
-  // Real Pokémon cry (OGG from PokeAPI), played through a plain audio element.
+  // One master level for music, SFX and cries; persisted with the mute flag.
+  setVolume(v) {
+    const n = clamp(Number(v), 0, 1);
+    this.volume = Number.isFinite(n) ? n : this.volume;
+    write(VOL_KEY, String(this.volume));
+    if (this.master) this.master.gain.value = this.on ? this.volume : 0;
+    return this.volume;
+  }
+
+  // Real Pokémon cry (OGG from PokeAPI), played through a plain audio element. Silent until start(),
+  // which the game only calls from a click, so nothing autoplays before the first gesture.
   cry(id) {
-    if (!this.on || !id) return;
+    if (!this.on || !this.ctx || !id) return;
     const a = new window.Audio(`/cries/${id}.ogg`);
-    a.volume = Math.min(1, 0.35 * (this.vol?.sfx ?? 1));
+    a.volume = Math.min(1, 0.7 * (this.vol?.sfx ?? 1) * this.volume);
     a.play().catch(() => {});
   }
 
   toggle() {
     this.on = !this.on;
-    if (this.master) this.master.gain.value = this.on ? 0.5 : 0;
+    write(MUTE_KEY, this.on ? '0' : '1');
+    if (this.master) this.master.gain.value = this.on ? this.volume : 0;
     return this.on;
   }
 

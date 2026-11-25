@@ -10,7 +10,7 @@ export function encodeSnapshot(snap, view = VIEW) {
     fx = items(snap.fx);
   // Same keys and the same undefined-dropping as JSON.stringify of an object, so `br: undefined` never leaks as
   // the literal string "undefined".
-  const meta = JSON.stringify({ t: snap.t, br: snap.br, day: snap.day, sky: snap.sky }).slice(1, -1);
+  const meta = JSON.stringify({ t: snap.t, n: snap.n, br: snap.br, day: snap.day, sky: snap.sky }).slice(1, -1);
   const join = (list, keep) => {
     let out = '[';
     let first = true;
@@ -24,7 +24,9 @@ export function encodeSnapshot(snap, view = VIEW) {
   return {
     // `near` is the same rule the loop always used: world-wide feeds and bosses are always sent.
     for: (me, orbs, mine) => {
-      const near = o => o.x === undefined || (Math.abs(o.x - me.x) < VIEW && Math.abs(o.y - me.y) < VIEW);
+      // Interest rule: an entity is sent when it is inside the +/-view square around this client's camera (or its own
+      // player, or always-sent: bosses, and anything with no position such as world feeds). Infinity sends all.
+      const near = o => o.x === undefined || (Math.abs(o.x - me.x) < view && Math.abs(o.y - me.y) < view);
       return (
         `{"t":"s","c":{${meta},"p":${join(p, q => (!q.w && !q.np) || q.b || near(q))},"pr":${join(pr, near)},"z":${join(z, near)},"fx":${join(fx, f => f.k === 'feed' || near(f))}}` +
         orbs +
@@ -32,6 +34,24 @@ export function encodeSnapshot(snap, view = VIEW) {
       );
     },
   };
+}
+
+// The union of a run of orb deltas: an id added and then removed in the window lands in `r`, the other way round
+// in `a`, so a client that applies the result to its Map ends in the authoritative state.
+export function unionDeltas(entries) {
+  const add = new Map(),
+    del = new Set();
+  for (const e of entries) {
+    for (const o of e.a) {
+      add.set(o.id, o);
+      del.delete(o.id);
+    }
+    for (const id of e.r) {
+      add.delete(id);
+      del.add(id);
+    }
+  }
+  return { a: [...add.values()], r: [...del] };
 }
 
 // One room: the authoritative world plus the sockets attached to it. No http, no timers, no process exit —
@@ -68,6 +88,13 @@ export function createRoom({ world, mode = 'ffa', max = 30, bots = 20, view = VI
   const viewers = new Map(); // socket → { name, x, y }: a spectator has no entity, only a camera
   const stats = { rejectedInput: 0, rejectedMessage: 0, handlerErrors: 0 };
   let tableAt = -Infinity; // the first tick posts the daily table, then at most every 30 s
+  // Orb deltas are one-shot, so a client that misses a snapshot would lose those orbs for good. Two guards: every
+  // snapshot repeats the union of the last ORB_SEND ticks (a single drop is repaired by the next message), and the
+  // last ORB_KEEP ticks are kept so a client that lost a run of them can ask for the range it missed.
+  const ORB_SEND = 2; // ticks of deltas repeated on every snapshot
+  const ORB_KEEP = 40; // ticks kept for a catch-up request: 2 s at the 20 Hz tick
+  const orbRing = [];
+  let tickNo = 0;
   const world_towns = world.towns;
 
   // One schema per message type: anything that fails it is dropped and counted, never thrown.
@@ -88,6 +115,15 @@ export function createRoom({ world, mode = 'ffa', max = 30, bots = 20, view = VI
   };
 
   const open = ws => ws.readyState === 1;
+
+  // Answer a client that missed snapshots: the union of the ticks it names, or the whole orb set if they are older
+  // than the ring. `n` tells the client how far the answer reaches.
+  function orbReply(from) {
+    const first = orbRing.length ? orbRing[0].n : 1;
+    if (from < first) return { t: 'orbs', all: [...world.orbs.values()], n: tickNo };
+    const d = unionDeltas(orbRing.filter(e => e.n >= from));
+    return { t: 'orbs', a: d.a, r: d.r, n: tickNo };
+  }
   // Chat, joins and leaves reach everyone, spectators included: they are watching the same room.
   const broadcast = msg => {
     const s = JSON.stringify(msg);
@@ -191,6 +227,9 @@ export function createRoom({ world, mode = 'ffa', max = 30, bots = 20, view = VI
       return;
     } else if (!p) {
       return;
+    } else if (m.t === 'orbs') {
+      if (!Number.isInteger(m.from) || m.from < 0) rejectMessage('malformed orbs');
+      else if (open(ws)) ws.send(JSON.stringify(orbReply(m.from)));
     } else if (m.t === 'in') {
       const i = intent(m);
       if (i) world.setInput(p, i);
@@ -239,9 +278,13 @@ export function createRoom({ world, mode = 'ffa', max = 30, bots = 20, view = VI
       const rows = [...world.players.values()].filter(q => !q.wild && !q.npc).map(q => ({ id: q.id, name: q.name, l: q.l, e: q.e }));
       broadcast({ t: 'chat', s: tableLine(rows) });
     }
-    const snap = world.snapshot(),
-      orbs = `,"oa":${JSON.stringify(world.added)},"or":${JSON.stringify(world.removed)}`,
-      enc = encodeSnapshot(snap);
+    orbRing.push({ n: ++tickNo, a: world.added, r: world.removed });
+    if (orbRing.length > ORB_KEEP) orbRing.shift();
+    const d = unionDeltas(orbRing.slice(-ORB_SEND));
+    const snap = world.snapshot();
+    snap.n = tickNo;
+    const orbs = `,"oa":${JSON.stringify(d.a)},"or":${JSON.stringify(d.r)}`,
+      enc = encodeSnapshot(snap, view);
     for (const [ws, me] of clients) {
       if (!open(ws)) continue;
       ws.send(enc.for(me, orbs, world.mine(me)));

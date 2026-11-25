@@ -1,5 +1,6 @@
 # Working documents and generated data are not formatted.
 plan.md
+docs/BALANCE.md
 README.md
 CHANGELOG.md
 package-lock.json
@@ -8,3 +9,5 @@ data/
 public/sprites/
 public/items/
 public/cries/
+
+test/fixtures/

@@ -595,6 +595,20 @@ label {
   grid-template-columns: repeat(3, 1fr);
   gap: 10px;
 }
+.joinRow {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: end;
+}
+.joinRow label {
+  font-size: 8px;
+}
+#joinLink {
+  font-size: 8px;
+  user-select: text;
+  -webkit-user-select: text;
+}
 .profileRow,
 .pickTop {
   display: flex;
