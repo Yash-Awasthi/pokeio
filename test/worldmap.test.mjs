@@ -46,8 +46,14 @@ test('one row per region carries the progress and the native sample', () => {
   assert.equal(rows.length, REGIONS.length);
   assert.equal(rows.filter(r => r.here).length, 1);
   assert.equal(rows[1].here, true);
-  assert.equal(rows.reduce((n, r) => n + r.seen, 0), 10);
-  assert.equal(rows.reduce((n, r) => n + r.towns, 0), w.towns.length);
+  assert.equal(
+    rows.reduce((n, r) => n + r.seen, 0),
+    10,
+  );
+  assert.equal(
+    rows.reduce((n, r) => n + r.towns, 0),
+    w.towns.length,
+  );
   assert.equal(rows[0].badges, 2);
   assert.equal(rows[0].badgeTotal, REGIONS[0].gyms.length);
   assert.equal(rows[2].champs, 1);

@@ -24,7 +24,7 @@ npm run fetch   # downloads data + sprites from PokeAPI (one time, a few minutes
 npm start
 ```
 
-Open `http://localhost:3000`.
+Open `http://localhost:3000`. Step-by-step Windows instructions, the measured fresh-clone timings and the known state of this build are in [`docs/SETUP.md`](docs/SETUP.md).
 
 ## LAN battle
 
@@ -33,6 +33,8 @@ Run `npm start` on one PC. The server prints a `LAN:` address. Other players on 
 **Watch** on the start screen joins the same room as a spectator: no Pokémon, no input, and the camera follows the current leader (highest level, then most exp) until another player takes the lead. Spectators do not use a player slot and get the same chat and snapshots; they can talk but cannot move, upgrade, learn a move or respawn anything.
 
 If Windows Firewall asks, allow Node.js on private networks.
+
+This is a LAN-only deployment; `docs/HOSTING.md` states what a public host would have to re-check first.
 
 Bots fill empty slots, and the server holds up to 30 players. Environment variables:
 - `MODE=br npm start` runs Battle Royale instead of free-for-all.
@@ -187,15 +189,14 @@ Entity budget: `BUDGET` in `shared/sim.js` is the per-tick ceiling for projectil
 
 ## Performance
 
-`node tools/bench-tick.mjs [clients] [ticks]` measures one full room tick (30 fake clients, real world, real encoding) and prints CPU per tick and bytes on the wire. Measured on this repo's machine with 30 clients, 279 players and ~6,000 orbs:
+`node tools/bench-tick.mjs [clients] [ticks]` measures one full room tick (30 fake clients, real world, real encoding) and prints CPU per tick, bytes on the wire, the `VIEW` distance and what compression costs. Measured on this repo's machine with 30 clients, 326 players, ~6,000 orbs and `VIEW = 1800`:
 
 | | CPU per tick | Wire per tick |
 | --- | --- | --- |
-| one snapshot, `JSON.stringify` per client | 1.25 ms | 304 KiB |
-| one snapshot, entities serialised once (current) | 0.50 ms | 304 KiB |
-| …plus `perMessageDeflate` level 1 (shipped) | 5.1 ms | 48 KiB |
+| one room tick, entities serialised once | 5.15 ms | 268 KiB |
+| plus `perMessageDeflate` level 1 (shipped) | 8.9 ms | 51 KiB |
 
-Ticks are every 33.3 ms, so a full room spends about a third of its budget on CPU and about 1.4 MiB/s on the wire. Serialisation is 0.5 ms of that; compression trades ~4.6 ms of CPU for a 5.6× smaller wire because Wi-Fi, not the CPU, is what chokes first in a room.
+Ticks are every 50 ms (20 Hz); a full 30-player room measured p50 6.43 ms per tick, about 13% of the budget, and 9.7 KiB/s per client (about 292 KiB/s total) over ten minutes. See `docs/LOAD.md` for the method, the wire totals and the measured degradation point. Interest: a client is sent the wilds, projectiles, zones and effects inside the 1800-unit square around its camera (`createRoom({ view })` sets the radius, `Infinity` sends the world); trainers, bosses, its own player, anything without a position and the orb add/remove deltas are always sent, the deltas being world-wide. `node tools/bench-tick.mjs 30 600` prints the trade on one client: 12 of 328 entities kept, 10.33 KiB with the view against 83.60 KiB with no radius (-88%), so the room average is 8.93 KiB per client per tick before compression and 1.69 KiB after; the ~3.7 ms of extra CPU per tick is the deflate, not the filter. Orbs survive a dropped snapshot: every snapshot repeats the last two ticks of orb deltas and a client whose tick numbers jump asks for the range it missed (`{t:"orbs", from}`), which the room replays from a 2 s ring or answers with the whole set. That costs 0.18 KiB per client in the same bench (273.3 KiB per tick against 268.0 before). Compression is worth it because Wi-Fi, not the CPU, is what chokes first in a room.
 
 `node tools/load-report.mjs` follows the shell's stylesheet and module graph and prints the first screen: **26 requests, 274 KiB raw, 89 KiB gzipped**. Nothing else is on that path — no sprite, cry or data file is fetched until a player joins, and sprites are requested one at a time as Pokémon are drawn. Text files are gzipped by `server/static.mjs` (cached per file version), so those 89 KiB are what actually crosses the wire.
 

@@ -16,6 +16,7 @@ import { dailySeed, dailyStarters, dayKey } from '/shared/daily.js';
 import { moveRows } from './movelist.js';
 import { regionRows } from './worldmap.js';
 import { stampRows, composeShot } from './share.js';
+import { joinLink, copyText } from './join.js';
 
 const $ = s => document.querySelector(s);
 const el = (tag, cls, text) => {
@@ -349,6 +350,22 @@ $('#lanBtn').onclick = () => start('lan');
 $('#watchBtn').onclick = () => start('lan', { spectate: true });
 $('#dailyBtn').onclick = () => start('daily');
 $('#teamBtn').onclick = () => start('team');
+
+// The start screen offers the address a friend on the same Wi-Fi opens; /join hands over the LAN IPs the server found.
+try {
+  const { urls = [] } = await (await fetch('/join')).json();
+  $('#joinLink').value = joinLink({ origin: location.origin, urls });
+} catch {
+  $('#joinLink').value = joinLink({ origin: location.origin });
+}
+$('#joinCopyBtn').onclick = async () => {
+  const btn = $('#joinCopyBtn');
+  const ok = await copyText($('#joinLink').value);
+  // #toast lives inside #hud, which is hidden on the start screen: the button is the feedback here.
+  btn.textContent = ok ? 'COPIED' : 'COPY FAILED';
+  clearTimeout(btn.copyT);
+  btn.copyT = setTimeout(() => (btn.textContent = 'COPY'), 1200);
+};
 
 let spectating = false;
 let last = 0,

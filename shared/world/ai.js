@@ -1,4 +1,5 @@
 // WorldAi: ai methods, mixed into World by sim.js.
+import { BOT_TIERS } from '../rules.js';
 import { BIOMES, BOSS_EVERY, HELD_NAMES, KIND, NEAR, REGIONS, T, TILE, clamp, typeMul } from './util.js';
 
 /** @param {new (...args: any[]) => any} Base */
@@ -136,7 +137,8 @@ export function WorldAi(Base) {
     }
     think(p, dt) {
       if ((p.think -= dt) > 0) return;
-      p.think = 0.15 + this.rand() * 0.1;
+      const tier = BOT_TIERS[p.tier] || BOT_TIERS.normal;
+      p.think = tier.react[0] + this.rand() * tier.react[1];
       if (p.npc) return this.thinkLeader(p);
       if (p.wander > 0) return;
       const moved = Math.hypot(p.x - (p.lx ?? 0), p.y - (p.ly ?? 0));
@@ -202,7 +204,11 @@ export function WorldAi(Base) {
       }
     }
     fight(p, f, d) {
-      p.aim = Math.atan2(f.y - p.y, f.x - p.x);
+      const tier = BOT_TIERS[p.tier] || BOT_TIERS.normal;
+      let aim = Math.atan2(f.y - p.y, f.x - p.x);
+      // Aim error is the only aiming change: normal has none, so it does not consume a random draw.
+      if (tier.aim) aim += (this.rand() - 0.5) * 2 * tier.aim;
+      p.aim = aim;
       p.ad = d;
       let best = -1,
         score = 0;

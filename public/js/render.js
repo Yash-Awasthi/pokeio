@@ -2,6 +2,7 @@ import { TILE, MAP, T, BIOMES, REGIONS, bodySize } from '/shared/sim.js';
 import { TREES, GRID } from '/shared/map.js';
 import { TYPE_COLORS } from '/shared/rules.js';
 import { setupCanvas } from '/js/canvas.js';
+import { Interp } from './interp.js';
 
 const FONT = '"Press Start 2P", monospace';
 const STATUS = {
@@ -490,6 +491,7 @@ export class Renderer {
     this.fx = [];
     this.parts = [];
     this.ent = new Map();
+    this.interp = new Interp();
     this.anim = new Map();
     this.hurt = new Map();
     this.trails = new Map();
@@ -676,6 +678,12 @@ export class Renderer {
       now = performance.now() / 1000,
       dt = Math.min(0.1, now - this.last);
     this.last = now;
+    snap = this.interp.frame(snap, now, me?.id);
+    // The local player is drawn where net.js predicted it at `now`, not on the delayed snapshot timeline.
+    if (Number.isFinite(me?.px)) {
+      const i = snap.p.findIndex(p => p.id === me.id);
+      if (i >= 0) snap = { ...snap, p: snap.p.map((p, j) => (j === i ? { ...p, x: me.px, y: me.py } : p)) };
+    }
     let mp = snap.p.find(p => p.id === me?.id);
     if (mp?.d && me?.spec) mp = snap.p.find(p => p.id === me.spec) || mp;
     // A spectator has no entity of its own: main.js sets `follow` to the leader each frame.

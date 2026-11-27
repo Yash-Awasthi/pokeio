@@ -171,3 +171,15 @@ export function teamScores(players) {
   }
   return out;
 }
+
+// Bot difficulty, two measured knobs and no stat changes:
+// - react: seconds before the bot re-reads the fight, drawn as lo + rand*span at each decision;
+// - aim: maximum bearing error in radians, uniform once per decision, so mean error is aim/2.
+// Moves, level, HP and every stat roll are identical in all three tiers; only timing and aim differ.
+// normal is exactly the pre-tier 0.15 + rand*0.1 and a zero-degree aim, so existing replays do not move.
+export const BOT_TIERS = {
+  easy: { react: [0.34, 0.14], aim: 0.5 },
+  normal: { react: [0.15, 0.1], aim: 0 },
+  hard: { react: [0.09, 0.05], aim: 0.04 },
+};
+export const BOT_TIER_NAMES = Object.keys(BOT_TIERS);

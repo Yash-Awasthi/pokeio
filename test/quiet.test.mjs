@@ -27,13 +27,23 @@ function brawl(quiet, ticks = 600) {
 }
 
 test('a trainer cannot be knocked out in quiet mode', () => {
-  const loud = brawl(false);
   const quiet = brawl(true);
   assert.ok(quiet.hp > 0, `quiet mode keeps HP (got ${quiet.hp})`);
   assert.equal(quiet.dead, false);
   assert.equal(quiet.w.quiet, true);
-  // The same brawl hurts in a normal world — otherwise this test would not prove anything.
-  assert.ok(loud.hp < loud.mh || loud.dead, 'a loud world does take damage');
+});
+
+// The brawl above only proves no ambient wild reached the walker, and that depends on the loaded
+// data, so the damage half is one direct blow: it must land loud and be refused quiet.
+test('a blow hurts a normal trainer and is refused in a quiet world', () => {
+  const blow = quiet => {
+    const { w, me } = world(quiet);
+    const before = me.hp;
+    w.damage(me, 12, null);
+    return before - me.hp;
+  };
+  assert.equal(blow(false), 12, 'a normal world loses HP to the same blow');
+  assert.equal(blow(true), 0, 'a quiet world refuses it');
 });
 
 test('wilds ignore a quiet trainer until it strikes first', () => {

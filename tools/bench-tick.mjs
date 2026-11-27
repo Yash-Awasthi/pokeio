@@ -5,7 +5,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { World } from '../shared/sim.js';
-import { createRoom } from '../server/room.mjs';
+import { createRoom, encodeSnapshot, VIEW } from '../server/room.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataPath = path.join(ROOT, 'data/game.json');
@@ -14,7 +14,8 @@ const data = JSON.parse(fs.readFileSync(fs.existsSync(dataPath) ? dataPath : fix
 
 const CLIENTS = +(process.argv[2] ?? 30),
   TICKS = +(process.argv[3] ?? 600),
-  DT = 1 / 30;
+  TICK_MS = 50, // server.mjs `TICK`
+  DT = TICK_MS / 1000;
 
 const world = new World(data, { seed: 5 });
 const room = createRoom({ world, bots: 0, now: () => 0, log: { log() {}, warn() {} } });
@@ -46,9 +47,9 @@ for (let i = 0; i < TICKS; i++) {
 const ms = Number(process.hrtime.bigint() - started) / 1e6;
 const perTick = ms / TICKS;
 console.log(`clients ${CLIENTS}  ticks ${TICKS}  total ${ms.toFixed(0)} ms`);
-console.log(`CPU per tick ${perTick.toFixed(3)} ms (${((perTick / 16.67) * 100).toFixed(1)}% of a 60 fps frame, budget ${(1000 / 30).toFixed(1)} ms at 30 Hz)`);
+console.log(`CPU per tick ${perTick.toFixed(3)} ms (${((perTick / TICK_MS) * 100).toFixed(1)}% of the ${TICK_MS} ms server tick)`);
 console.log(`wire per tick ${(bytes / TICKS / 1024).toFixed(1)} KiB (${(bytes / TICKS / CLIENTS / 1024).toFixed(2)} KiB/client)`);
-console.log(`players ${world.players.size} orbs ${world.orbs.size}`);
+console.log(`players ${world.players.size} orbs ${world.orbs.size} view ${VIEW}`);
 
 // What perMessageDeflate costs and saves: compress the very payloads the room just sent, at the level the server uses.
 const probes = [...room.clients.keys()].map(ws => Buffer.from(ws.last));
@@ -57,4 +58,20 @@ const c0 = process.hrtime.bigint();
 for (let i = 0; i < 100; i++) for (const buf of probes) packed += zlib.deflateRawSync(buf, { level: 1 }).length;
 const cms = Number(process.hrtime.bigint() - c0) / 1e6 / 100;
 const raw = probes.reduce((n, b) => n + b.length, 0);
-console.log(`deflate level 1: ${(raw / 1024).toFixed(1)} KiB → ${(packed / 100 / 1024).toFixed(1)} KiB per tick, ${cms.toFixed(2)} ms of extra CPU`);
+console.log(
+  `deflate level 1: ${(raw / 1024).toFixed(1)} KiB → ${(packed / 100 / 1024).toFixed(1)} KiB per tick, ${(packed / 100 / CLIENTS / 1024).toFixed(2)} KiB/client, ${cms.toFixed(2)} ms of extra CPU`,
+);
+
+// Interest management: the same snapshot with the shipped radius and with none at all, so the saving is a number.
+const snap = world.snapshot(),
+  me = [...room.clients.values()][0],
+  orbs = `,"oa":${JSON.stringify(world.added)},"or":${JSON.stringify(world.removed)}`,
+  body = v => encodeSnapshot(snap, v).for(me, orbs, world.mine(me)).length;
+const near = o => o.x === undefined || (Math.abs(o.x - me.x) < VIEW && Math.abs(o.y - me.y) < VIEW);
+const lists = [snap.p, snap.pr, snap.z, snap.fx],
+  kept = lists.reduce((n, l) => n + l.filter(near).length, 0),
+  total = lists.reduce((n, l) => n + l.length, 0);
+const [withView, noView] = [body(VIEW), body(Infinity)];
+console.log(
+  `interest: view ${VIEW} keeps ${kept} of ${total} entities, ${(withView / 1024).toFixed(2)} KiB/client vs ${(noView / 1024).toFixed(2)} KiB with no radius (-${((1 - withView / noView) * 100).toFixed(0)}%)`,
+);

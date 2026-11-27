@@ -145,6 +145,48 @@ test('the encoded snapshot is valid JSON and never carries the literal string un
   assert.deepEqual(got.me, { hp: 5 });
 });
 
+test('the interest radius is a parameter: narrower view, fewer entities', () => {
+  const snap = {
+    t: 1,
+    p: [
+      { id: 1, n: 'me', x: 10, y: 10, hp: 5 },
+      { id: 2, n: 'close wild', x: 210, y: 10, hp: 5, w: 1 },
+      { id: 3, n: 'far wild', x: 1200, y: 10, hp: 5, w: 1 },
+      { id: 4, n: 'boss', x: 9000, y: 9000, hp: 5, w: 1, b: 1 },
+    ],
+    pr: [],
+    z: [],
+    fx: [{ k: 'feed', s: 'a world-wide message' }],
+  };
+  const ids = view => JSON.parse(encodeSnapshot(snap, view).for({ x: 10, y: 10 }, '', { hp: 5 })).c.p.map(p => p.id);
+  assert.deepEqual(ids(300), [1, 2, 4], 'the player, the wild inside 300 and the always-sent boss');
+  assert.deepEqual(ids(1800), [1, 2, 3, 4], 'a wider radius adds the wild at 1200');
+  assert.deepEqual(ids(Infinity), [1, 2, 3, 4], 'no radius keeps everything');
+  const body = view => encodeSnapshot(snap, view).for({ x: 10, y: 10 }, '', { hp: 5 });
+  assert.ok(body(300).length < body(Infinity).length, 'and the narrower view is a shorter message');
+});
+
+test('the room view option reaches the encoder', () => {
+  const view = radius => {
+    const { room, world } = room0({ bots: 0, view: radius });
+    const ws = fakeSocket();
+    room.attach(ws);
+    ws.fire('message', JSON.stringify({ t: 'join', name: 'Ash', sp: 'charmander' }));
+    const me = [...room.clients.values()][0];
+    const near = world.addPlayer('Close', 'bulbasaur');
+    Object.assign(near, { x: me.x + 150, y: me.y, wild: 1 });
+    const far = world.addPlayer('Far', 'bulbasaur');
+    Object.assign(far, { x: me.x + 900, y: me.y, wild: 1 });
+    room.tick(1 / 30);
+    return { ids: ws.last('s').c.p.map(p => p.id), me: me.id, near: near.id, far: far.id };
+  };
+  const narrow = view(400),
+    wide = view(1800);
+  assert.ok(narrow.ids.includes(narrow.me) && narrow.ids.includes(narrow.near), 'a 400 unit view keeps the client and the wild at 150');
+  assert.equal(narrow.ids.includes(narrow.far), false, 'and drops the wild at 900');
+  assert.ok(wide.ids.includes(wide.far), 'a 1800 unit view sends the far wild too');
+});
+
 test('a spectator joins without taking a seat and watches the leader', () => {
   const { room, world } = room0({ bots: 0 });
   const player = fakeSocket(),

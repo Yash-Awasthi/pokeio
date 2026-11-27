@@ -55,6 +55,10 @@
             <button class="btn" id="dailyBtn">Daily challenge<small>same seed for everyone today</small></button>
             <button class="btn" id="teamBtn">Team battle<small>two sides, friendly fire off</small></button>
           </div>
+          <div class="joinRow">
+            <label>Join my game<input id="joinLink" readonly /></label>
+            <button class="btn small" id="joinCopyBtn">COPY</button>
+          </div>
           <div id="menuErr"></div>
           <div class="hint">
             Move: mouse / WASD / gamepad / touch · Attack: 1-4, click, right-click, Space, E · Q dodge · C throw Poké Ball · R swap party · 5-0 upgrade stats · I info · G challenge gym/league · J
@@ -154,7 +158,10 @@
       <div id="dialog" class="box" hidden></div>
       <div id="learn" class="box" hidden></div>
       <div id="toast" hidden></div>
-      <div id="worldMap" hidden><canvas id="worldCanvas"></canvas><div id="mapPanel"></div></div>
+      <div id="worldMap" hidden>
+        <canvas id="worldCanvas"></canvas>
+        <div id="mapPanel"></div>
+      </div>
       <div id="death" hidden>
         <div class="box">
           <div id="deathMsg" style="font-size: 12px"></div>
