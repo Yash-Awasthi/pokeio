@@ -431,7 +431,16 @@ test('a partial sprite set warns but the server still boots', async t => {
 });
 
 test('a complete sprite set produces no warning', async t => {
-  const { warn } = await boot(t);
+  // public/sprites is fetched, never committed, so a clean checkout has none of it: the
+  // complete set is stood up here, one file per distinct id in the fixture the boot reads.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pokeio-sprites-full-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { pokemon } = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
+  for (const id of new Set(Object.values(pokemon).map(p => p.id))) {
+    fs.writeFileSync(path.join(dir, `${id}.png`), '');
+  }
+
+  const { warn } = await boot(t, { SPRITES: dir });
   await new Promise(r => setTimeout(r, 100));
   assert.doesNotMatch(warn(), /run `npm run fetch` to complete the set/);
 });

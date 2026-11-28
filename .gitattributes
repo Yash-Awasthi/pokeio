@@ -1,0 +1,3 @@
+# The formatter is configured with endOfLine: lf, so every text file is checked out with LF
+# on every platform; a Windows runner would otherwise hand Prettier CRLF and fail the gate.
+* text=auto eol=lf
